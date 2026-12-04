@@ -3,6 +3,6 @@
 from pwn import *
 import socket
 
-p = remote("10.0.0.45", 68)
+p = remote("10.0.0.2", 68)
 
 p.interactive()

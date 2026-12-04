@@ -1,9 +1,15 @@
-Find src to download kernel in this link:
+# Download Kernel Source / Image
+Download kernel from [here](https://www.kernel.org/pub/linux/kernel/v2.6/) 
+
+Ways to download kernel image from [this](https://github.com/BitInit/run-linux-2.6.26)
+
+Download pre-build image:
 ```c
-https://www.kernel.org/pub/linux/kernel/v2.6/
+$ docker pull bitinit/linux-2.6.26-env
 ```
 
-**base-devel: a group of development tools:
+# Main note
+**base-devel**: a group of development tools:
 - gcc — C compiler.
 - make — Runs the build process according to the Makefile.
 - binutils — Provides tools like ld (linker), as (assembler), objdump, nm, and strip.
@@ -87,24 +93,21 @@ usr/bin \
 usr/sbin
 ```
 
-Run this to copy all files and folders into **/src/**:
-```
+Run this to use all files and folders in current directory `pwd` inside `target image` into **/src/** (an arbitrary directory inside container):
+```c
 docker run --rm -it -v $(pwd):/src linux-2.6.26-env "<command>"
 ```
 
 Use this to install busy box in chosen path:
-```
+```c
 ./busybox --install -s <path>
 or 
 make CONFIG_PREFIX=<path> install
 ```
 
-I installed preconfigured busybox ver 1.26.2:
-```
-https://busybox.net/downloads/binaries/1.26.2-i686/busybox
-```
+***I installed pre-configured busybox version 1.26.2 from [here](https://busybox.net/downloads/binaries/1.26.2-i686/busybox)***
 
-Create initramfs archive:
+Created initramfs archive:
 ```c
 find . | cpio -H newc -o | gzip > ../initramfs.gz
 // Inspect archive
@@ -112,7 +115,7 @@ gzip -dc initramfs.gz | cpio -t
 ```
 
 ## boot with qemu
-```
+```c
 qemu-system-i386 \
     -kernel bzImage \
     -initrd initramfs.gz \
@@ -120,7 +123,7 @@ qemu-system-i386 \
     -nographic
 ```
 
-## init explain
+## init explainations
 
 mount attaches a filesystem to the directory tree so I can access its files.
 
@@ -163,17 +166,17 @@ The sysfs filesystem exposes the kernel's device model:
 
 So I need to decompress 2 times too
 ```bash
- @saitomu  gzip -d initramfs.cpio.gz                      
+@saitomu gzip -d initramfs.cpio.gz                      
 
- @saitomu  ls
- initramfs.cpio
+@saitomu ls
+ initramfs.cpio
 
- @saitomu  cpio -id < *.cpio
-2383 blocks
+@saitomu -id < *.cpio
+    2383 blocks
 ```
 
 ## initramfs archive command explaination
-```
+```c
 cpio -H newc -o
 ```
 - cpio creates an archive
@@ -185,7 +188,7 @@ cpio -H newc -o
 Failed to execute /init
 Kernel panic - not syncing: No init found.  Try passing init= option to.
 
-```
+```c
 qemu-system-i386 \
     -kernel bzImage \
     -initrd initramfs.gz \
@@ -230,20 +233,20 @@ make allnoconfig
 ```
 Im currently using 1.18.5 busybox
 
-**Because 1.18.5 too old so I disabled all network thing in it**
+**Because 1.18.5 too old so I disabled all network configurations inside it**
 
 ## init build
-I used busybox so I need to write shebang using it syntax, because the kernel didn't have any command, just only one busybox file. 
+I used busybox so I need to write shebang using its syntax, because the kernel didn't have any command, just only one busybox file. 
 
 I'll run busybox to make it build configured symlink first
 
-Then run busybox mount to mount /proc (must)
+Then run busybox mount to `mount /proc` (must)
 
 If I don't do that step, the symlink will get error because /proc didn't have any contents, only vfs has
 
 # Build kernel module
-Run this to create and exec in container for developing changes
-```
+Run this to for developing changes in chosen image but it also sync to outside of container
+```c
 docker run -it -v $(pwd):/src bitinit/linux-2.6.26-env bash
 ```
 
@@ -253,8 +256,6 @@ cd linux-2.6.26
 make ARCH=i386 oldconfig 
 make -C . M=/src/rootfs/home modules
 ```
-
-By somehow, the docker file system content connect with my host
 
 So now my build.sh will be
 ```c
@@ -272,22 +273,37 @@ docker run --rm \
 
 echo "success"
 
-cd rootfs/home
+cd rootfs
 
-./run
+find . | cpio -H newc -o | gzip > ../initramfs.gz
+
+cd ..
+
+qemu-system-i386 \
+    -kernel bzImage \
+    -initrd initramfs.gz \
+    -append "console=ttyS0" \
+    -device e1000,netdev=n1 \
+    -netdev tap,id=n1,ifname=tap0,script=no,downscript=no \
+    -nographic # \
+    # -s -S
+
+  #  -netdev user,id=n1,hostfwd=tcp::3636-:36 \
+
+
 ```
 
-## Build firewall
+# Build custom firewall
 
-NF_INET_PRE_ROUTING: Gói tin vừa đến card mạng, trước khi quyết định đường đi.
+`NF_INET_PRE_ROUTING`: The packet have just reached the network card, before decide the route of it
 
-NF_INET_LOCAL_IN: Gói tin đi vào hệ thống dành cho chính máy tính.
+`NF_INET_LOCAL_IN`: The packet go to the internal system of the computer
 
-NF_INET_FORWARD: Gói tin đi qua máy tính (router) để tới đích khác.
+`NF_INET_FORWARD`: The packet is forwarded to another destination
 
-NF_INET_LOCAL_OUT: Gói tin xuất phát từ hệ thống.
+`NF_INET_LOCAL_OUT`: The packet sent from the local host
 
-NF_INET_POST_ROUTING: Gói tin đã được định tuyến xong và chuẩn bị rời khỏi máy.
+`NF_INET_POST_ROUTING`: The packet has been routed and is prepared to reach its target outside the host
 
 Linux 2.6.26 provides five IPv4 hook points:
 - Netfilter packet flow:
@@ -323,8 +339,9 @@ static char *mystring = "blah";
 static int myintArray[2] = { -1, -1 };
 static int arr_argc = 0;
 
-// macro for exist only in init.data section
+// macro for it to exist only in init.data section
 static int hello3_data __initdata = 3;
+
 // The same with init macro function:
 static int __init hello_3_init(void)
 {
@@ -334,6 +351,7 @@ static int __init hello_3_init(void)
 
 // Execute init when insmod
 module_init(hello_3_init);
+
 // execute exit when rmmod
 module_exit(hello_3_exit);
 
@@ -400,7 +418,8 @@ exit code is only used while unloading
 */
 ```
 
-```#include <linux/init.h>```: Contains the generic Netfilter API.
+```c
+#include <linux/init.h>```: Contains the generic Netfilter API.
 ```c
 struct nf_hook_ops
 
@@ -418,7 +437,8 @@ NF_DROP
 
 nf_register_hook()
 ```
-```#include <linux/netfilter_ipv4.h>```: Contains IPv4-specific definitions such as
+```c
+#include <linux/netfilter_ipv4.h>```: Contains IPv4-specific definitions such as
 ```c
 NF_INET_PRE_ROUTING
 
@@ -434,14 +454,14 @@ Create a netfilter hook object: ```static struct nf_hook_ops nfho;```
 ```
 nfho
 +-------------------+
-| hook      = ?     |
-| hooknum   = ?     |
+| hook       = ?    |
+| hooknum    = ?    |
 | pf         = ?    |
 | priority   = ?    |
 +-------------------+
 ```
 
-# Writing a Netfilter module
+# Write A Custom Netfilter Module
 ## A custom netfilter hook function
 ```c
 unsigned int nf_hookfn(void *priv, struct sk_buff *skb, const struct nf_hook_state *state);
@@ -462,24 +482,31 @@ int nf_register_net_hook(struct net *net, const struct nf_hook_ops *reg);
 // Example nf_hook_ops 
 // my_hook_fn: custom defined hook func
 my_nf_ops.hook = my_hook_fn;                 // Point to callback function
+
 my_nf_ops.pf = NFPROTO_IPV4;                 // Target IPv4 traffic
+
 my_nf_ops.hooknum = NF_INET_PRE_ROUTING;     // Intercept right after packet arrival
+
 my_nf_ops.priority = NF_IP_PRI_FIRST;         // Establish processing order priority
 
 
 struct nf_hook_ops {
-    /* User fills in from here down. */
     nf_hookfn *hook; // A pointer to the netfilter hook function
+
     struct net_device *dev;
+
     void *priv; // A pointer to private data that will be passed to the hook function.
+    
     u_int8_t pf; // The protocol family of the packets to intercept, such as PF_INET for IPv4 or PF_INET6 for IPv6.
+    
     unsigned int hooknum; // A pointer to the netfilter hook function.
     /* Hooks are ordered in ascending priority. */
+    
     int priority; // The priority of the function within the same hook point. Lower values mean higher priority.
 };
 ```
-### 2.6.26 kernel
-The custom hook function and **nf_register_net_hook** has different args number
+## 2.6.26 kernel
+The `custom hook function` and **nf_register_net_hook** has different argument numbers
 
 Modern kernel uses less args for efficency reason, the old one used too much that it kept extend args number
 
@@ -488,125 +515,36 @@ Prototype of nf_register_hook (that's nf_register_net_hook's name in old version
 int nf_register_hook(struct nf_hook_ops *reg);
 ```
 
-## Generate local packet
-
-```ping 8.8.8.8``` sends ICMP Echo Request packets to the IP address 8.8.8.8 and waits for ICMP Echo Reply packets.
-
-The following occurs when you ```ping 8.8.8.8```:
-```
-ping command
-      │
-      ▼
-Creates an ICMP Echo Request
-      │
-      ▼
-Kernel networking stack
-      │
-      ▼
-Netfilter hooks (your firewall module!)
-      │
-      ▼
-Network interface
-      │
-      ▼
-Internet
-      │
-      ▼
-8.8.8.8
-      │
-      ▼
-ICMP Echo Reply
-      │
-      ▼
-Kernel
-      │
-      ▼
-ping prints the result
-```
-
-My map to test module:
-```
-Host (Arch Linux)
-        │
-        │ ping / nc / curl
-        ▼
-QEMU virtual NIC
-        ▼
-Linux 2.6.26 Guest
-        ▼
-Netfilter hook (your module)
-```
-
-Since there is no physical motherboard, there is no physical network card.
-
-NIC: Network Interface Card
-
-So QEMU must pretend there is one.
-
-That pretend card is called a virtual NIC.
-
-- Where my firewall sit:
-```
-Internet
-
-↓
-
-Network Card
-
-↓
-
-Linux Network Stack
-
-↓
-
-PRE_ROUTING
-
-↓
-
-My hook / firewall
-```
-
-So new updated qemu command is:
+## qemu command explain
 ```c
 qemu-system-i386 \
-    -kernel ../../bzImage \
-    -initrd ../../initramfs.gz \
+    -enable-kvm \
+    -kernel bzImage \
+    -initrd initramfs.gz \
     -append "console=ttyS0" \
     -device e1000,netdev=n1 \
-    -netdev user,id=n1 \
-    -nographic
+    -netdev tap,id=n1,ifname=tap0,script=no,downscript=no \
+    -nographic 
 ```
--net nic: create an e1000 intel virtual network card:
-```
-Guest
+This creates:
 
-↓
-
-Network Card
-```
-
--net user: connects it to a tiny virtual network that QEMU creates:
-```
-Host
-
-↓
-
-Virtual Router
-
-↓
-
-Guest
-```
+- an Intel e1000 virtual NIC,
+- one user-mode network backend (n1),
+- `device e1000`: create an e1000 intel virtual network card
 
 Use this command to check if packets received / responsed:
 ```py
+
 # cat /proc/net/dev
+
 Inter-|   Receive                                                |  Trat
  face |bytes    packets errs drop fifo frame compressed multicast|bytesd
     lo:       0       0    0    0    0     0          0         0      0
   eth0:     134       1    0    0    0     0          0         0      0
   sit0:       0       0    0    0    0     0          0         0      0
+
 # route -n
+
 Kernel IP routing table
 Destination     Gateway         Genmask         Flags Metric Ref    Usee
 10.0.2.0        0.0.0.0         255.255.255.0   U     0      0        00
@@ -619,23 +557,9 @@ Something should know:
 - wlan0 = Wi-Fi interface (older naming)
 - lo = loopback interface
 
-### qemu command explain
-```c
-qemu-system-i386 \
-    -kernel ../../bzImage \
-    -initrd ../../initramfs.gz \
-    -append "console=ttyS0" \
-    -device e1000,netdev=n1 \
-    -netdev user,id=n1,hostfwd=tcp::3636-:36 \
-    -nographic
-```
-This creates:
+## Overall flow of ping command
 
-- an Intel e1000 virtual NIC,
-- one user-mode network backend (n1),
-- a TCP port forwarding rule from host port 3636 to guest port 36, and no duplicate IDs.
-
-### Overall flow of ping command
+```ping 8.8.8.8``` sends ICMP Echo Request packets to the IP address 8.8.8.8 and waits for ICMP Echo Reply packets.
 ```
 ping (user program)
         │
@@ -698,19 +622,12 @@ So in this case, it will go through 3 netfilter type:
 - pre_routing
 - local_in
 
-struct of nf_hook_ops:
-```c
-struct nf_hook_ops {
-        struct list_head list;
+Since there is no physical motherboard, there is no physical network card.
 
-        /* User fills in from here down. */
-        nf_hookfn *hook;
-        int pf;
-        int hooknum;
-        /* Hooks are ordered in ascending priority. */
-        int priority;
-};
-```
+NIC: Network Interface Card
+
+So QEMU must pretend there is one . And that card is called as a virtual NIC.
+
 
 ### Use tuntap to connect with host and guest
 ```py
@@ -728,9 +645,6 @@ Change /<num> as you like
 The /24 means: 
 - The first 24 bits identify the network.
 - The remaining 8 bits identify hosts.
-        - 10: 1 byte
-        - 0: 1 byte
-        - 0: 1 byte
         - 1: the last byte
 
 Command to add and use tuntap:
@@ -739,37 +653,30 @@ sudo ip tuntap add dev tap0 mode tap
 ip tuntap // Show all tun/tap devices
 
 sudo ip link set tap0 up  // set status of device <tap0>
-- result:
-ip addr show dev tap0   // Show status of a specific device
-10: tap0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN group default qlen 1000
-    link/ether ae:9a:42:aa:1b:c6 brd ff:ff:ff:ff:ff:ff
-
-sudo ip addr add 10.0.0.1/24 dev tap0 // Link a specific network to device <tap0>
-- result:
-ip addr show dev tap0   // Show status of a specific device            
-10: tap0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN group default qlen 1000
-    link/ether ae:9a:42:aa:1b:c6 brd ff:ff:ff:ff:ff:ff
-    inet 10.0.0.1/24 scope global tap0
-       valid_lft forever preferred_lft forever
 ```
-Note that each machine must have each own IP address
+- Result:
+![alt text](image.png)
+
+Next:
+```c
+sudo ip addr add 10.0.0.1/24 dev tap0 // Link a specific network to device <tap0>
+```
+- result:
+![alt text](./assets/image-1.png)
+
+Note that each machine must have its own IP address
 
 Example:
 - Host: link 10.0.0.1 to tap0
 - Guest: link 10.0.0.2 to eth0
 
-We can't use the same IP address for different machines
-
-Because it use the same network 10.0.0 so I can connect it together
+We can't use the same IP address for different machines because it use the same network 10.0.0 so I can't connect it together
 
 Note that I must link a 10.0.0.**num** first to be able to connect it 
 
-**```The default gateway must be a machine that is directly connected to your network and knows how to forward packets.```**
-
-Normal linux will drop packets not for it
+**```The default gateway must be a machine that is directly connected to our network and knows how to forward packets. Normal linux will drop packets not for it```**
 
 Here is ways to make the linux forward the packet between network interfaces
-
 
 Allow the kernel to forward the packet:
 ```c
@@ -783,6 +690,9 @@ sudo iptables -A FORWARD -i tap0 -o wlp2s0 -j ACCEPT
 ```
 ```c
 sudo iptables -L FORWARD -n -v      // check table                 
+```
+
+```c
 Chain FORWARD (policy DROP 788 packets, 66192 bytes)
  pkts bytes target     prot opt in     out     source               destination         
   792 66528 DOCKER-USER  all  --  *      *       0.0.0.0/0            0.0.0.0/0           
@@ -792,7 +702,7 @@ Chain FORWARD (policy DROP 788 packets, 66192 bytes)
 
 Use the connection tracking module, and match only packets that belong to an established connection.
 
-In other words, create second rule, find established connection then forward the reply from google to vm 
+Next, create second rule, find established connection then forward the reply from `google` to `QEMU guest`
 ```c
 // second command
 sudo iptables -A FORWARD -i wlp2s0 -o tap0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
@@ -811,18 +721,30 @@ This will easily work but will be much less secure since it accept every packet
 ```
 sudo iptables -A FORWARD -j ACCEPT
 ```
-This will also work too but it will be less secure only with this connection:
+This will also work too but it will be less secure only with the tap0 connection:
 ```c
 sudo iptables -A FORWARD -i tap0 -o wlp2s0 -j ACCEPT
 sudo iptables -A FORWARD -o tap0 -i wlp2s0 -j ACCEPT
 ```
 
+## My Custom firewalll demo
+- `ping 8.8.8.8`:
+![alt text](./assets/image-2.png)
+> The custom firewall works fine as it successfully sent / received packets to / from internet
+
+- `Connect 10.0.0.2 by TCP`:
+![alt text](./assets/image-3.png) 
+> Because I blocked TCP type so it will drop those packets instantly, keeping my script open until I exit it
+
+![alt text](./assets/image-4.png)
+> I blocked port 6767 so I can keep sending packets because the destination (guest QEMU) won't respond to me. In other ports, it respond immediately to my script so it closes right after that
+# Kernel notes
 Use this command to see address of live hook functions:
 ```c
 cat /proc/modules
 ```
 Add this argument to be able to debug kernel
-```c
+```
 // The kernel will stop and wait for gdb attachment
 // Default port for gdb attach is 1234
 // So use target remote:1234 for gdb attachment
