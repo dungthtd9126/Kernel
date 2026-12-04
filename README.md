@@ -727,7 +727,11 @@ sudo iptables -A FORWARD -i tap0 -o wlp2s0 -j ACCEPT
 sudo iptables -A FORWARD -o tap0 -i wlp2s0 -j ACCEPT
 ```
 
+> You can use `./setup.sh` to automatically set up these for you on the host then run `./run.sh` then everything is done
+
 ## My Custom firewalll demo
+My testing scripts are in `packet_sender` folder, you can change port to view the black list / allowed port respond
+
 - `ping 8.8.8.8`:
 ![alt text](./assets/image-2.png)
 > The custom firewall works fine as it successfully sent / received packets to / from internet
